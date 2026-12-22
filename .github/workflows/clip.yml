@@ -1,0 +1,60 @@
+name: Make Shorts Fast
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_offset:
+        description: 'Start offset (e.g. 00:10:00)'
+        required: true
+        default: '00:10:00'
+      clip_duration:
+        description: 'Each clip duration in seconds (3 min = 180)'
+        required: true
+        default: '180'
+      speed:
+        description: 'Speed multiplier'
+        required: true
+        default: '1.5'
+
+jobs:
+  shorts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Download from Drive
+        run: |
+          curl -L "https://drive.google.com/uc?export=download&id=1qfIq73NRiC85mgWWbgRJI7oWDyKRPXij&confirm=t" -o input.mp4
+          file input.mp4
+          ls -lh input.mp4
+
+      - name: Get duration and make clips
+        run: |
+          START_SEC=$(date -d "${{ inputs.start_offset }}" +%s)
+          TOTAL=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 input.mp4)
+          CLIP=${{ inputs.clip_duration }}
+          SPEED=${{ inputs.speed }}
+          COUNT=$(python3 -c "print(int(($TOTAL - $START_SEC) / $CLIP))")
+          echo "Total: $TOTAL sec | Start: $START_SEC | Clips: $COUNT"
+
+          for i in $(seq 1 $COUNT); do
+            S=$(( START_SEC + (i-1)*CLIP ))
+            echo "=== PART $i from $S sec ==="
+            ffmpeg -y -ss $S -i input.mp4 -t $CLIP \
+              -vf "crop=ih*9/16:ih,scale=1080:1920,eq=brightness=0.10:contrast=1.10,unsharp=5:5:0.8:5:5:0.0,setpts=PTS/${SPEED},drawtext=text='PART ${i}':fontcolor=yellow:fontsize=72:x=(w-text_w)/2:y=40:borderw=4:bordercolor=red:box=1:boxcolor=black@0.6:boxborderw=20" \
+              -af "atempo=${SPEED}" \
+              -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 128k \
+              "PART${i}.mp4"
+            ls -lh "PART${i}.mp4"
+          done
+
+      - name: Upload all clips
+        uses: actions/upload-artifact@v4
+        with:
+          name: shorts-PART1-to-N
+          path: PART*.mp4
+          retention-days: 7
