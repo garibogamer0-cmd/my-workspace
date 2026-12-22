@@ -23,12 +23,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install ffmpeg and gdown
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install gdown
 
       - name: Download from Drive
         run: |
-          curl -L "https://drive.google.com/uc?export=download&id=1qfIq73NRiC85mgWWbgRJI7oWDyKRPXij&confirm=t" -o input.mp4
+          gdown "https://drive.google.com/uc?id=1qfIq73NRiC85mgWWbgRJI7oWDyKRPXij" -O input.mp4
           file input.mp4
           ls -lh input.mp4
 
@@ -58,3 +61,4 @@ jobs:
           name: shorts-PART1-to-N
           path: PART*.mp4
           retention-days: 7
+        
