@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       start_offset:
-        description: 'Start offset (e.g. 00:10:00)'
+        description: 'Start offset (e.g. 00:00:00 for start)'
         required: true
-        default: '00:10:00'
+        default: '00:00:00'
       clip_duration:
         description: 'Each clip duration in seconds (3 min = 180)'
         required: true
@@ -19,7 +19,7 @@ on:
 jobs:
   shorts:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -32,26 +32,34 @@ jobs:
       - name: Download from Drive
         run: |
           gdown "https://drive.google.com/uc?id=1qfIq73NRiC85mgWWbgRJI7oWDyKRPXij" -O input.mp4
+          echo "File info:"
           file input.mp4
           ls -lh input.mp4
 
       - name: Get duration and make clips
         run: |
-          START_SEC=$(date -d "${{ inputs.start_offset }}" +%s)
-          TOTAL=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 input.mp4)
+          # Convert HH:MM:SS to seconds
+          START_SEC=$(echo "${{ inputs.start_offset }}" | awk -F: '{ print ($1*3600)+($2*60)+$3 }')
+          
+          TOTAL=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 input.mp4 | cut -d'.' -f1)
           CLIP=${{ inputs.clip_duration }}
           SPEED=${{ inputs.speed }}
+          
+          echo "Video Total: $TOTAL sec | Start from: $START_SEC sec | Clip len: $CLIP sec"
+          
           COUNT=$(python3 -c "print(int(($TOTAL - $START_SEC) / $CLIP))")
-          echo "Total: $TOTAL sec | Start: $START_SEC | Clips: $COUNT"
+          echo "Total clips to make: $COUNT"
 
           for i in $(seq 1 $COUNT); do
             S=$(( START_SEC + (i-1)*CLIP ))
-            echo "=== PART $i from $S sec ==="
+            echo "=== Making PART $i from ${S} sec ==="
+            
             ffmpeg -y -ss $S -i input.mp4 -t $CLIP \
               -vf "crop=ih*9/16:ih,scale=1080:1920,eq=brightness=0.10:contrast=1.10,unsharp=5:5:0.8:5:5:0.0,setpts=PTS/${SPEED},drawtext=text='PART ${i}':fontcolor=yellow:fontsize=72:x=(w-text_w)/2:y=40:borderw=4:bordercolor=red:box=1:boxcolor=black@0.6:boxborderw=20" \
               -af "atempo=${SPEED}" \
               -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 128k \
               "PART${i}.mp4"
+              
             ls -lh "PART${i}.mp4"
           done
 
@@ -61,4 +69,3 @@ jobs:
           name: shorts-PART1-to-N
           path: PART*.mp4
           retention-days: 7
-        
